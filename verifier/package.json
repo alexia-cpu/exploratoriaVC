@@ -1,8 +1,7 @@
 {
   "scripts": {
     "dev": "nodemon src/index.js",
-    "start": "node src/index.js",
-    "type": "module"
+    "start": "node src/index.js"
   },
   "name": "verifier",
   "version": "1.0.0",
