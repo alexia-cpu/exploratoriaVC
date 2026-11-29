@@ -13,6 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "@veramo/core": "^7.0.2",
+    "@veramo/credential-jwt": "^7.0.2",
     "@veramo/credential-w3c": "^7.0.2",
     "@veramo/did-manager": "^7.0.2",
     "@veramo/did-provider-key": "^7.0.2",

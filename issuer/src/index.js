@@ -1,75 +1,96 @@
-//issuer/src/index.js: recibe una solicitud y emite credenciales.
-
-// framework que crea el servidor HTTP.
 import express from "express";
-// permite hacer peticiones a este servidor desde otro puerto o dominio.
 import cors from "cors";
-// dotenv carga las variables escritas en el archivo .env dentro de process.env.
 import dotenv from "dotenv";
+import { agent, issuerDid } from "./agent.js";
+import { createCredential } from "./routes/credentials.js";
 
-// Carga las variables de entorno al iniciar el servidor.
 dotenv.config();
-const app = express();
-// Para que la wallet pueda comunicarse con este servicio.
-app.use(cors());
 
-// Convierte el cuerpo JSON de las peticiones en un objeto JavaScript accesible mediante req.body.
+const app = express();
+app.use(cors());
 app.use(express.json());
 
-/*
- * Endpoint básico de comprobación.
- *
- * Se puede usar para saber si el issuer está encendido:
- * curl http://localhost:3001/health
- */
+// Base de datos simulada del Racó (login de mentira para la demo)
+const STUDENTS = new Map([
+    [
+        "12345678",
+        {
+            password: "fib",
+            nia: "12345678",
+            name: "Marc Puig",
+            degree: "Grau en Enginyeria Informàtica",
+            speciality: "Enginyeria del Software",
+            course: 4,
+        },
+    ],
+    [
+        "87654321",
+        {
+            password: "fib",
+            nia: "87654321",
+            name: "Laura Soler",
+            degree: "Grau en Enginyeria Informàtica",
+            speciality: "Computació",
+            course: 3,
+        },
+    ],
+]);
+
+// Registro en memoria de credenciales emitidas (servirá luego para revocar)
+const issuedCredentials = [];
+
 app.get("/health", (req, res) => {
     res.json({
         status: "ok",
         service: "issuer",
+        did: issuerDid,
     });
 });
 
-//Endpoint que recibirá los datos del estudiante y devolverá una credencial firmada.
-app.post("/credentials", (req, res) => {
-    // Extrae los datos enviados por la wallet en el cuerpo JSON.
-    const { dni, name, grado, especialidad, curso } = req.body;
+app.get("/did", (req, res) => {
+    res.json({ did: issuerDid });
+});
 
-    /*
-     * Comprueba que los datos esenciales están presentes.
-     * No debería aceptar una credencial sin DNI o nombre.
-     */
-    if (!dni || !name || !grado) {
+app.post("/credentials", async (req, res) => {
+    const { nia, password, holderDid } = req.body;
+
+    if (!nia || !password || !holderDid) {
         return res.status(400).json({
-            error: "dni, name y grado son obligatorios",
+            error: "nia, password y holderDid son obligatorios",
         });
     }
 
-    /*
-     * Respuesta temporal.
-     *
-     * Más adelante, este endpoint:
-     * 1. comprobará la autenticación del estudiante;
-     * 2. consultará sus datos reales;
-     * 3. creará una credencial Verifiable Credential;
-     * 4. la firmará con el DID del issuer;
-     * 5. almacenará su identificador para permitir revocarla.
-     */
-    res.json({
-        message: "Endpoint listo",
-        received: {
-            dni,
-            name,
-            grado,
-            especialidad,
-            curso,
-        },
-    });
+    const student = STUDENTS.get(String(nia));
+    if (!student || student.password !== password) {
+        return res.status(401).json({
+            error: "Credenciales del Racó incorrectas",
+        });
+    }
+
+    try {
+        const vc = await createCredential(agent, issuerDid, holderDid, student);
+
+        issuedCredentials.push({
+            id: issuedCredentials.length,
+            nia: student.nia,
+            name: student.name,
+            holderDid,
+            issuedAt: vc.issuanceDate,
+        });
+
+        return res.status(201).json({
+            credential: vc,
+            jwt: vc.proof.jwt,
+        });
+    } catch (err) {
+        console.error("Error emitiendo credencial:", err);
+        return res.status(500).json({
+            error: "No se pudo firmar la credencial",
+        });
+    }
 });
 
-//Obtiene el puerto del archivo .env.
 const port = process.env.PORT || 3001;
-
-// Inicia el servidor y deja escuchando peticiones HTTP en el puerto indicado.
 app.listen(port, () => {
     console.log(`Issuer escuchando en http://localhost:${port}`);
 });

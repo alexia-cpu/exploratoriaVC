@@ -5,8 +5,9 @@ import { DIDManager, MemoryDIDStore } from "@veramo/did-manager";
 import { KeyDIDProvider, getDidKeyResolver } from "@veramo/did-provider-key";
 import { DIDResolverPlugin } from "@veramo/did-resolver";
 import { Resolver } from "did-resolver";
-import { CredentialPlugin } from "@veramo/credential-w3c";
 import { loadIssuerIdentity, saveIssuerIdentity } from "./identity.js";
+import { CredentialPlugin } from "@veramo/credential-w3c";
+import { CredentialProviderJWT } from "@veramo/credential-jwt";
 
 const privateKeyStore = new MemoryPrivateKeyStore();
 /*
@@ -33,7 +34,9 @@ export const agent = createAgent({
                 ...getDidKeyResolver(),
             }),
         }),
-        new CredentialPlugin(),
+        new CredentialPlugin([
+            new CredentialProviderJWT(),
+        ]),
     ],
 });
 
