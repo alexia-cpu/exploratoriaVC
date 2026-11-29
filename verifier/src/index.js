@@ -44,3 +44,38 @@ app.post("/challenges", (req, res) => {
 app.listen(port, () => {
     console.log(`Verifier escuchando en http://localhost:${port}`);
 });
+
+app.post("/presentations", (req, res) => {
+    const { challenge } = req.body;
+    const stored = challenges.get(challenge);
+
+    if (!stored) {
+        return res.status(401).json({
+            accepted: false,
+            reason: "challenge_desconocido",
+        });
+    }
+
+    if (Date.now() > stored.expiresAt) {
+        challenges.delete(challenge);
+        return res.status(401).json({
+            accepted: false,
+            reason: "challenge_caducado",
+        });
+    }
+
+    if (stored.used) {
+        return res.status(401).json({
+            accepted: false,
+            reason: "challenge_ya_usado",
+        });
+    }
+
+    // Marca el challenge como consumido antes de continuar.
+    stored.used = true;
+
+    return res.json({
+        accepted: true,
+        challenge,
+    });
+});
