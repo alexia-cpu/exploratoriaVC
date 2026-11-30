@@ -1,0 +1,12 @@
+# Dependencias
+node_modules/
+
+# Identidades y estado generados en ejecución (contienen claves privadas)
+data/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Sistema
+.DS_Store
