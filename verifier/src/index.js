@@ -126,13 +126,24 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
-        const vp = result.verifiablePresentation;
-        const vc = vp.verifiableCredential?.[0];
+        // Veramo devuelve el resultado de did-jwt-vc: el VP normalizado va un nivel más dentro
+        const vp = result.verifiablePresentation.verifiablePresentation;
+        const vc = vp?.verifiableCredential?.[0];
 
         if (!vc) {
             return res.status(401).json({
                 accepted: false,
                 reason: "sin_credencial",
+            });
+        }
+
+        // verifyPresentation solo comprueba la firma del VP: la firma del issuer en la VC hay que verificarla aparte
+        const vcResult = await agent.verifyCredential({ credential: vc.proof?.jwt ?? vc });
+        if (!vcResult.verified) {
+            return res.status(401).json({
+                accepted: false,
+                reason: "firma_credencial_invalida",
+                detail: vcResult.error?.message,
             });
         }
 

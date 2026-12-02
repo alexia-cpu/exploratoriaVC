@@ -1,0 +1,31 @@
+{
+  "scripts": {
+    "dev": "nodemon src/index.js",
+    "start": "node src/index.js"
+  },
+  "type": "module",
+  "name": "wallet",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@veramo/core": "^7.0.2",
+    "@veramo/credential-jwt": "^7.0.2",
+    "@veramo/credential-w3c": "^7.0.2",
+    "@veramo/did-manager": "^7.0.2",
+    "@veramo/did-provider-key": "^7.0.2",
+    "@veramo/did-resolver": "^7.0.2",
+    "@veramo/key-manager": "^7.0.2",
+    "@veramo/kms-local": "^7.0.2",
+    "cors": "^2.8.6",
+    "did-resolver": "^6.0.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
