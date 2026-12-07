@@ -1,3 +1,8 @@
+/*
+ * wallet/src/routes/presentations.js: funciones para presentar la credencial al verifier.
+ * Las dos las usa POST /presentations de wallet/src/index.js.
+ */
+
 // Crea una Verifiable Presentation (JWT) con la credencial del holder y el challenge del verifier
 /*
  * Por qué hace falta la VP y no basta con mandar la VC:
@@ -5,6 +10,13 @@
  *    holder, el verifier comprueba que quien presenta es el titular de la credencial.
  *  - El challenge (va en el campo "nonce" del JWT) lo genera el verifier y solo vale una vez,
  *    así que una VP capturada no se puede reutilizar más tarde (ataque de replay).
+ *
+ * createPresentation(agent, holderDid, credentialJwt, challenge)
+ *   - agent: agente de Veramo de la wallet (../agent.js), firma con la clave de la wallet
+ *   - holderDid: DID de la wallet, va como "holder" (el verifier comprueba que coincide con el titular de la VC)
+ *   - credentialJwt: la credencial que dio el issuer (o la versión manipulada, en la demo)
+ *   - challenge: el que acaba de dar el verifier con POST /challenges
+ * Devuelve el JWT de la presentación, que es lo que se envía a POST /presentations del verifier.
  */
 export async function createPresentation(agent, holderDid, credentialJwt, challenge) {
     const vp = await agent.createVerifiablePresentation({
@@ -12,6 +24,7 @@ export async function createPresentation(agent, holderDid, credentialJwt, challe
             "@context": ["https://www.w3.org/2018/credentials/v1"],
             type: ["VerifiablePresentation"],
             holder: holderDid,
+            // La credencial va dentro tal cual, con la firma original del issuer
             verifiableCredential: [credentialJwt],
         },
         proofFormat: "jwt",
@@ -24,13 +37,19 @@ export async function createPresentation(agent, holderDid, credentialJwt, challe
 /*
  * Para la demo: cambia un dato de la credencial (el curso) sin volver a firmarla.
  * Se mantienen la cabecera y la firma originales del issuer, así que la firma deja de cuadrar.
+ * Simula a un estudiante que intenta subirse de curso: el verifier responde firma_credencial_invalida.
+ *
+ * tamperCredential(credentialJwt): recibe el JWT de la credencial y devuelve el JWT manipulado.
  */
 export function tamperCredential(credentialJwt) {
+    // Un JWT son tres trozos separados por puntos: cabecera.contenido.firma
     const [header, payload, signature] = credentialJwt.split(".");
 
+    // Decodifica el contenido (JSON en base64url) y cambia el curso
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     data.vc.credentialSubject.course = 5;
 
+    // Vuelve a montar el JWT con el contenido nuevo pero la firma vieja
     const newPayload = Buffer.from(JSON.stringify(data)).toString("base64url");
     return `${header}.${newPayload}.${signature}`;
 }
