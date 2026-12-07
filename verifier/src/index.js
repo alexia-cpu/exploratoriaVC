@@ -1,12 +1,32 @@
-// verifier/src/index.js: genera challenges y verifica presentaciones.
+/*
+ * verifier/src/index.js: servidor del VERIFIER, que hace de control de acceso al laboratorio.
+ *
+ * Es uno de los tres servicios de la práctica:
+ *   - issuer   (puerto 3001): emite las credenciales de estudiante y publica la lista de revocación
+ *   - wallet   (puerto 3003): guarda la credencial del estudiante y la presenta al verifier
+ *   - verifier (este, puerto 3002): comprueba la credencial y concede o deniega el acceso
+ *
+ * Flujo: la wallet pide un challenge (POST /challenges), firma una presentación que lo incluye
+ * y la envía (POST /presentations). El verifier hace todas las comprobaciones y responde
+ * { accepted: true, student } o { accepted: false, reason }.
+ *
+ * Endpoints que ofrece y quién los usa:
+ *   GET  /health         → comprobar que el servicio está vivo (a mano, con curl)
+ *   POST /challenges     → crea un challenge de un solo uso (lo llama la wallet antes de presentar)
+ *   POST /presentations  → verifica una presentación y decide si da acceso (lo llama la wallet)
+ */
 
-// Genera challenges aleatorios.
+// randomBytes genera los challenges aleatorios.
 import { randomBytes } from "node:crypto";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+// Agente de Veramo (la librería de credenciales) preparado solo para verificar firmas (ver ./agent.js)
 import { agent } from "./agent.js";
+// Comprobación de la lista de revocación del issuer (ver ./statusList.js)
+import { comprobarRevocacion } from "./statusList.js";
 
+// Carga las variables del fichero .env (PORT, TRUSTED_ISSUER_DID) en process.env
 dotenv.config();
 const app = express();
 // Permite peticiones desde otros orígenes.
@@ -15,6 +35,8 @@ app.use(cors());
 app.use(express.json());
 
 const port = process.env.PORT || 3002;
+// DID del único issuer en el que confía el verifier: solo acepta credenciales firmadas por él.
+// Se puede ver el del issuer con GET /did del issuer (pendiente que lo pida solo, issue #1)
 const trustedIssuerDid = process.env.TRUSTED_ISSUER_DID;
 
 if (!trustedIssuerDid) {
@@ -24,10 +46,17 @@ if (!trustedIssuerDid) {
 /*
  * Guarda temporalmente los challenges en memoria.
  * Al reiniciar el servidor, se borran;
+ * Clave: el challenge. Valor: { expiresAt (cuándo caduca), used (si ya se ha usado) }.
+ * Lo rellena POST /challenges y lo consulta POST /presentations.
  */
 const challenges = new Map();
 
-// Extrae el nonce del JWT para comprobar que el challenge existe, no caducó y no se usó antes
+/*
+ * extractNonceFromJwt(jwt): saca el challenge (en el JWT se llama "nonce") de la presentación.
+ * Lo usa POST /presentations para comprobar el challenge ANTES de verificar firmas.
+ * Un JWT son tres trozos separados por puntos: cabecera.contenido.firma; el contenido es JSON en base64url.
+ * Aquí solo se lee, la firma se comprueba más tarde con Veramo.
+ */
 function extractNonceFromJwt(jwt) {
     const parts = jwt.split(".");
     if (parts.length !== 3) return null;
@@ -46,9 +75,13 @@ app.get("/health", (req, res) => {
 });
 
 /*
- * Crea un challenge aleatorio para que la wallet lo incluya al firmar una presentación.
+ * POST /challenges: crea un challenge aleatorio para que la wallet lo incluya al firmar una presentación.
+ * Lo llama la wallet (wallet/src/index.js) justo antes de crear cada presentación.
+ * Sirve para que una presentación antigua no se pueda reenviar (ataque de replay, paso 4 de la demo):
+ * cada challenge solo vale una vez y durante 5 minutos.
  */
 app.post("/challenges", (req, res) => {
+    // 32 bytes aleatorios en hexadecimal: imposible de adivinar
     const challenge = randomBytes(32).toString("hex");
     // Caduca en cinco minutos.
     const expiresAt = Date.now() + 5 * 60 * 1000;
@@ -59,6 +92,22 @@ app.post("/challenges", (req, res) => {
     res.json({ challenge, expiresAt });
 });
 
+/*
+ * POST /presentations: recibe la presentación de la wallet y decide si da acceso al laboratorio.
+ * Lo llama la wallet (wallet/src/index.js, en su propio POST /presentations).
+ *
+ * Recibe: { presentation: "<presentación en formato JWT>" }
+ * La presentación (VP) es un JWT firmado por la wallet que lleva dentro la credencial (VC) firmada por el issuer.
+ *
+ * Comprobaciones, en orden (la primera que falla deniega el acceso con su motivo):
+ *   1. Challenge: existe, no ha caducado y no se ha usado antes
+ *   2. Firma de la presentación (la hizo la wallet)
+ *   3. Firma de la credencial (la hizo el issuer; falla si alguien la ha manipulado, paso 3 de la demo)
+ *   4. El issuer es el de confianza
+ *   5. Es una credencial de estudiante de la FIB
+ *   6. La credencial es de quien la presenta
+ *   7. No está revocada (paso 5 de la demo)
+ */
 app.post("/presentations", async (req, res) => {
     const { presentation } = req.body;
 
@@ -69,6 +118,7 @@ app.post("/presentations", async (req, res) => {
         });
     }
 
+    // 1. Comprobaciones del challenge
     let challenge;
     try {
         challenge = extractNonceFromJwt(presentation);
@@ -86,6 +136,7 @@ app.post("/presentations", async (req, res) => {
         });
     }
 
+    // Tiene que ser un challenge que haya dado este verifier con POST /challenges
     const stored = challenges.get(challenge);
     if (!stored) {
         return res.status(401).json({
@@ -102,6 +153,7 @@ app.post("/presentations", async (req, res) => {
         });
     }
 
+    // Si ya se usó, es una presentación reenviada (replay)
     if (stored.used) {
         return res.status(401).json({
             accepted: false,
@@ -113,9 +165,13 @@ app.post("/presentations", async (req, res) => {
     stored.used = true;
 
     try {
+        // 2. Firma de la presentación: Veramo comprueba que la firmó la clave del holder (la wallet)
+        //    y que el challenge firmado es el esperado.
+        //    Veramo no sabe comprobar Bitstring Status List: la revocación se mira a mano más abajo
         const result = await agent.verifyPresentation({
             presentation,
             challenge,
+            policies: { credentialStatus: false },
         });
 
         if (!result.verified || !result.verifiablePresentation) {
@@ -128,6 +184,7 @@ app.post("/presentations", async (req, res) => {
 
         // Veramo devuelve el resultado de did-jwt-vc: el VP normalizado va un nivel más dentro
         const vp = result.verifiablePresentation.verifiablePresentation;
+        // La credencial de estudiante que va dentro de la presentación
         const vc = vp?.verifiableCredential?.[0];
 
         if (!vc) {
@@ -137,8 +194,11 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
-        // verifyPresentation solo comprueba la firma del VP: la firma del issuer en la VC hay que verificarla aparte
-        const vcResult = await agent.verifyCredential({ credential: vc.proof?.jwt ?? vc });
+        // 3. verifyPresentation solo comprueba la firma del VP: la firma del issuer en la VC hay que verificarla aparte
+        const vcResult = await agent.verifyCredential({
+            credential: vc.proof?.jwt ?? vc,
+            policies: { credentialStatus: false },
+        });
         if (!vcResult.verified) {
             return res.status(401).json({
                 accepted: false,
@@ -147,6 +207,7 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
+        // 4. Una firma correcta no basta: tiene que ser del issuer de confianza (cualquiera puede crear un DID y firmar)
         const vcIssuer = typeof vc.issuer === "string" ? vc.issuer : vc.issuer?.id;
         if (!trustedIssuerDid || vcIssuer !== trustedIssuerDid) {
             return res.status(401).json({
@@ -155,6 +216,7 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
+        // 5. Tiene que ser una credencial de estudiante de la FIB
         const types = Array.isArray(vc.type) ? vc.type : [vc.type];
         if (!types.includes("FIBStudentCredential")) {
             return res.status(401).json({
@@ -163,6 +225,8 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
+        // 6. El titular de la credencial tiene que ser quien firmó la presentación
+        //    (así no sirve presentar la credencial robada de otro)
         if (vc.credentialSubject?.id !== vp.holder) {
             return res.status(401).json({
                 accepted: false,
@@ -170,6 +234,16 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
+        // 7. Descarga la status list del issuer y mira el bit de esta credencial (ver ./statusList.js)
+        const motivoRevocacion = await comprobarRevocacion(agent, vc, trustedIssuerDid);
+        if (motivoRevocacion) {
+            return res.status(401).json({
+                accepted: false,
+                reason: motivoRevocacion,
+            });
+        }
+
+        // Todo correcto: acceso concedido, con los datos del estudiante
         return res.json({
             accepted: true,
             student: vc.credentialSubject,
