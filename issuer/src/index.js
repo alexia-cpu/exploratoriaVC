@@ -6,6 +6,8 @@
  *   - wallet   (puerto 3003): guarda la credencial del estudiante y la presenta al verifier
  *   - verifier (puerto 3002): control de acceso al laboratorio, comprueba la credencial
  *
+ * Panel web del issuer (lista de credenciales y botón de revocar): http://localhost:3001 (public/index.html).
+ *
  * Endpoints que ofrece y quién los usa:
  *   GET  /health                  → comprobar que el servicio está vivo (a mano, con curl)
  *   GET  /did                     → devuelve el DID (identificador público) del issuer
@@ -14,6 +16,8 @@
  *   POST /credentials/:id/revoke  → revoca una credencial (para el panel de revocación)
  *   GET  /status/1                → lista de revocación firmada (la descarga el verifier)
  */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -33,6 +37,8 @@ const app = express();
 app.use(cors());
 // Convierte el cuerpo JSON de las peticiones en un objeto, accesible en req.body
 app.use(express.json());
+// Sirve el panel del issuer (public/index.html). La ruta se calcula desde este fichero, no desde el cwd
+app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), "../public")));
 
 const port = process.env.PORT || 3001;
 // URL pública del issuer: va dentro de las credenciales para que el verifier sepa dónde descargar la lista
@@ -48,7 +54,7 @@ const STUDENTS = new Map([
             nia: "12345678",
             name: "Marc Puig",
             degree: "Grau en Enginyeria Informàtica",
-            speciality: "Enginyeria del Software",
+            speciality: "Sistemes d'Informació",
             course: 4,
         },
     ],
@@ -61,6 +67,29 @@ const STUDENTS = new Map([
             degree: "Grau en Enginyeria Informàtica",
             speciality: "Computació",
             course: 3,
+        },
+    ],
+    // Los dos miembros del grupo, para hacer la demo con nuestros nombres
+    [
+        "11111111",
+        {
+            password: "gabriel",
+            nia: "11111111",
+            name: "Gabriel Calvo",
+            degree: "Grau en Enginyeria Informàtica",
+            speciality: "Tecnologies de la Informació",
+            course: 4,
+        },
+    ],
+    [
+        "22222222",
+        {
+            password: "alexia",
+            nia: "22222222",
+            name: "Alèxia Perera",
+            degree: "Grau en Enginyeria Informàtica",
+            speciality: "Tecnologies de la Informació",
+            course: 4,
         },
     ],
 ]);
@@ -146,7 +175,7 @@ app.post("/credentials", async (req, res) => {
 
 /*
  * GET /credentials: lista de credenciales emitidas, cada una con revoked: true/false.
- * Para el panel de revocación del issuer (la página HTML está pendiente, issue #4).
+ * La usa el panel de revocación del issuer (public/index.html).
  * isRevoked mira el bit de esa credencial en la lista de revocación.
  */
 app.get("/credentials", (req, res) => {
@@ -155,7 +184,7 @@ app.get("/credentials", (req, res) => {
 
 /*
  * POST /credentials/:id/revoke: revoca la credencial número :id (paso 5 de la demo).
- * Lo usará el panel de revocación. No pide contraseña: es una limitación de la práctica.
+ * Lo usa el panel de revocación (public/index.html). No pide contraseña: es una limitación de la práctica.
  * Solo pone a 1 su bit en la lista; la credencial que tiene la wallet no cambia, pero
  * la próxima vez que el verifier descargue la lista (GET /status/1) verá que está revocada.
  */

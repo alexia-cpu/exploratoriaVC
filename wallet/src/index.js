@@ -13,7 +13,8 @@
  *   - wallet   (este, puerto 3003): guarda la credencial del estudiante y la presenta al verifier
  *   - verifier (puerto 3002): comprueba la credencial y concede o deniega el acceso
  *
- * Endpoints que ofrece (los usa el estudiante, de momento con curl; la página HTML está pendiente, issue #4):
+ * Página web de la wallet: http://localhost:3003 (public/index.html).
+ * Endpoints que ofrece (los usa esa página):
  *   GET  /health         → comprobar que el servicio está vivo
  *   GET  /did            → DID de la wallet
  *   POST /credentials    → login en el issuer y guardar la credencial (llama a POST /credentials del issuer)
@@ -21,6 +22,8 @@
  *   POST /presentations  → presentar la credencial (llama a POST /challenges y POST /presentations del verifier)
  */
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -38,6 +41,8 @@ const app = express();
 app.use(cors());
 // Convierte el cuerpo JSON de las peticiones en un objeto, accesible en req.body
 app.use(express.json());
+// Sirve la página de la wallet (public/index.html). La ruta se calcula desde este fichero, no desde el cwd
+app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), "../public")));
 
 const port = process.env.PORT || 3003;
 // Direcciones de los otros dos servicios

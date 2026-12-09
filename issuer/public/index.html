@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Racó FIB · Panel del emisor</title>
+<style>
+    /* Mismos colores que la wallet para que la demo se vea coherente */
+    :root {
+        --azul: #0a5cad;
+        --azul-oscuro: #06315e;
+        --noche: #0b1a2e;
+        --fondo: #eef2f7;
+        --tarjeta: #ffffff;
+        --texto: #1c2733;
+        --suave: #6b7a8c;
+        --borde: #dde3ea;
+        --verde: #1a8a4a;
+        --verde-fondo: #e6f6ec;
+        --rojo: #c0392b;
+        --rojo-fondo: #fdecea;
+        --radio: 16px;
+        --sombra: 0 6px 24px rgba(16, 42, 72, .08);
+        --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--fondo);
+        color: var(--texto);
+        line-height: 1.5;
+    }
+
+    /* Barra superior, más oscura que la de la wallet para distinguir el panel de administración */
+    header {
+        background: linear-gradient(120deg, var(--noche), var(--azul-oscuro));
+        color: #fff;
+        padding: 18px 0 70px;
+    }
+    .contenedor { max-width: 1060px; margin: 0 auto; padding: 0 20px; }
+    header .contenedor { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .marca { display: flex; align-items: center; gap: 12px; }
+    .logo {
+        width: 40px; height: 40px; border-radius: 10px;
+        background: rgba(255, 255, 255, .12);
+        display: grid; place-items: center; font-size: 20px;
+    }
+    .marca h1 { margin: 0; font-size: 19px; font-weight: 650; }
+    .marca p { margin: 0; font-size: 13px; opacity: .75; }
+    .en-vivo {
+        display: flex; align-items: center; gap: 8px;
+        font-size: 13px; opacity: .85;
+    }
+    .en-vivo i {
+        width: 8px; height: 8px; border-radius: 50%; background: #3ddc84;
+        box-shadow: 0 0 0 0 rgba(61, 220, 132, .6);
+        animation: latido 2s infinite;
+    }
+    .en-vivo.caido i { background: #ff6b6b; animation: none; }
+
+    /* El contenido sube un poco sobre la cabecera */
+    main { margin-top: -50px; padding-bottom: 60px; }
+
+    /* Tarjetas de números arriba */
+    .cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
+    @media (max-width: 700px) { .cifras { grid-template-columns: 1fr; } }
+    .cifra {
+        background: var(--tarjeta); border-radius: var(--radio); box-shadow: var(--sombra);
+        padding: 18px 20px; display: flex; align-items: center; gap: 16px;
+    }
+    .cifra .icono {
+        width: 44px; height: 44px; border-radius: 12px;
+        display: grid; place-items: center; font-size: 20px;
+    }
+    .cifra b { display: block; font-size: 26px; line-height: 1.1; }
+    .cifra span { color: var(--suave); font-size: 13px; }
+
+    .panel {
+        background: var(--tarjeta); border-radius: var(--radio); box-shadow: var(--sombra);
+        padding: 24px; margin-bottom: 24px;
+    }
+    .panel-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 4px; font-size: 17px; }
+    .panel .sub { margin: 0; color: var(--suave); font-size: 14px; }
+
+    /* Tabla de credenciales emitidas */
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th {
+        text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
+        color: var(--suave); font-weight: 600; padding: 0 12px 10px; border-bottom: 1px solid var(--borde);
+    }
+    td { padding: 14px 12px; border-bottom: 1px solid var(--borde); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    tr.nueva td { animation: destacar 2.5s ease-out; }
+    .posicion {
+        font-family: var(--mono); font-size: 12px; font-weight: 700;
+        background: #eef3f9; color: var(--azul); padding: 3px 8px; border-radius: 6px;
+    }
+    .alumno { display: flex; align-items: center; gap: 12px; }
+    .avatar {
+        width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+        display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px;
+        background: linear-gradient(135deg, #0b4f95, #2a83d6);
+    }
+    .alumno b { display: block; }
+    .alumno small { color: var(--suave); font-family: var(--mono); font-size: 12px; }
+    .did { font-family: var(--mono); font-size: 12px; color: var(--suave); }
+    .fecha { color: var(--suave); font-size: 13px; white-space: nowrap; }
+
+    .estado {
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    }
+    .estado::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .estado.activa { background: var(--verde-fondo); color: var(--verde); }
+    .estado.revocada { background: var(--rojo-fondo); color: var(--rojo); }
+
+    button {
+        font-family: inherit; font-size: 13px; font-weight: 600;
+        border-radius: 8px; padding: 7px 14px; cursor: pointer;
+        transition: background .15s, color .15s, transform .08s;
+    }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity: .45; cursor: default; }
+    .btn-revocar { background: #fff; color: var(--rojo); border: 1px solid #f0c4be; }
+    .btn-revocar:hover:not(:disabled) { background: var(--rojo-fondo); }
+    .btn-revocar.confirmar { background: var(--rojo); color: #fff; border-color: var(--rojo); }
+
+    .vacio { text-align: center; color: var(--suave); padding: 36px 10px; font-size: 14px; }
+    .vacio div { font-size: 34px; margin-bottom: 6px; }
+
+    /* Columnas inferiores: status list e identidad del issuer */
+    .rejilla { display: grid; grid-template-columns: 3fr 2fr; gap: 24px; }
+    @media (max-width: 860px) { .rejilla { grid-template-columns: 1fr; } }
+    .rejilla .panel { margin-bottom: 0; }
+
+    /* Representación de los bits de la lista de revocación */
+    .bits { display: grid; grid-template-columns: repeat(16, 1fr); gap: 6px; margin-top: 4px; }
+    .bit {
+        aspect-ratio: 1; border-radius: 6px;
+        display: grid; place-items: center;
+        font-family: var(--mono); font-size: 12px; font-weight: 700;
+        background: #f2f5f9; color: #b6c1ce;
+        position: relative; transition: background .3s, color .3s;
+    }
+    .bit.usado { background: var(--verde-fondo); color: var(--verde); }
+    .bit.uno { background: var(--rojo); color: #fff; }
+    .bit[data-tip]:hover::after {
+        content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+        background: var(--texto); color: #fff; font-family: system-ui, sans-serif; font-weight: 500;
+        font-size: 12px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; z-index: 1;
+    }
+    .leyenda { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: var(--suave); }
+    .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+    .nota { font-size: 13px; color: var(--suave); margin: 14px 0 0; }
+
+    .fila { padding: 10px 0; border-bottom: 1px solid var(--borde); font-size: 13px; }
+    .fila:last-child { border-bottom: 0; }
+    .fila span { display: block; color: var(--suave); font-size: 12px; margin-bottom: 2px; }
+    .fila code { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+    a { color: var(--azul); }
+
+    /* Aviso flotante */
+    .aviso {
+        position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+        background: var(--texto); color: #fff; padding: 10px 18px; border-radius: 10px;
+        font-size: 14px; box-shadow: var(--sombra); animation: aparecer .2s ease-out;
+    }
+
+    @keyframes aparecer { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+    @keyframes destacar { from { background: #fff8d6; } to { background: transparent; } }
+    @keyframes latido {
+        0% { box-shadow: 0 0 0 0 rgba(61, 220, 132, .6); }
+        70% { box-shadow: 0 0 0 8px rgba(61, 220, 132, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(61, 220, 132, 0); }
+    }
+</style>
+</head>
+<body>
+
+<header>
+    <div class="contenedor">
+        <div class="marca">
+            <div class="logo">🏛️</div>
+            <div>
+                <h1>Racó FIB · Panel del emisor</h1>
+                <p>Credenciales de estudiante emitidas y revocación</p>
+            </div>
+        </div>
+        <div class="en-vivo" id="en-vivo"><i></i><span>Conectado</span></div>
+    </div>
+</header>
+
+<main class="contenedor">
+
+    <!-- Números generales -->
+    <div class="cifras">
+        <div class="cifra">
+            <div class="icono" style="background:#e3effb">📄</div>
+            <div><b id="n-emitidas">0</b><span>Credenciales emitidas</span></div>
+        </div>
+        <div class="cifra">
+            <div class="icono" style="background:var(--verde-fondo)">✅</div>
+            <div><b id="n-activas">0</b><span>Activas</span></div>
+        </div>
+        <div class="cifra">
+            <div class="icono" style="background:var(--rojo-fondo)">⛔</div>
+            <div><b id="n-revocadas">0</b><span>Revocadas</span></div>
+        </div>
+    </div>
+
+    <!-- Tabla de credenciales -->
+    <section class="panel">
+        <div class="panel-cabecera">
+            <div>
+                <h2>Credenciales emitidas</h2>
+                <p class="sub">Cada credencial ocupa una posición en la lista de revocación. Revocarla pone ese bit a 1.</p>
+            </div>
+        </div>
+        <div id="tabla"></div>
+    </section>
+
+    <div class="rejilla">
+        <!-- Bits de la status list -->
+        <section class="panel">
+            <h2>Lista de revocación</h2>
+            <p class="sub">Bitstring Status List publicada en <a href="/status/1" target="_blank">/status/1</a> y firmada por el issuer. El verifier la descarga en cada presentación.</p>
+            <div class="bits" id="bits" style="margin-top:18px"></div>
+            <div class="leyenda">
+                <span><i style="background:#f2f5f9; border:1px solid var(--borde)"></i>Libre</span>
+                <span><i style="background:var(--verde-fondo); border:1px solid #bfe5cd"></i>Emitida (bit 0)</span>
+                <span><i style="background:var(--rojo)"></i>Revocada (bit 1)</span>
+            </div>
+            <p class="nota">Se muestran las primeras posiciones; la lista completa tiene 131.072 bits.</p>
+        </section>
+
+        <!-- Identidad del issuer -->
+        <section class="panel">
+            <h2>Identidad del emisor</h2>
+            <p class="sub">Clave Ed25519, identificador <code>did:key</code>.</p>
+            <div style="margin-top:14px">
+                <div class="fila"><span>DID</span><code id="issuer-did">Cargando…</code></div>
+                <div class="fila"><span>Tipo de credencial</span><code>FIBStudentCredential</code></div>
+                <div class="fila"><span>Formato</span><code>VC JWT (EdDSA), contexto VC 1.1</code></div>
+                <div class="fila"><span>Validez</span><code>1 año desde la emisión</code></div>
+            </div>
+        </section>
+    </div>
+
+</main>
+
+<script>
+    const $ = (id) => document.getElementById(id);
+    // Ids de credenciales ya pintadas, para resaltar las que lleguen nuevas
+    let conocidas = null;
+
+    // Muestra un aviso abajo durante unos segundos
+    function aviso(texto) {
+        const div = document.createElement("div");
+        div.className = "aviso";
+        div.textContent = texto;
+        document.body.appendChild(div);
+        setTimeout(() => div.remove(), 2200);
+    }
+
+    // Escapa texto para poder meterlo en innerHTML sin problemas
+    function escapar(texto) {
+        return String(texto).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // Acorta un DID largo: did:key:z6Mk…AbCd
+    function acortar(did) {
+        return did.length > 30 ? did.slice(0, 18) + "…" + did.slice(-6) : did;
+    }
+
+    // Iniciales para el avatar: "Marc Puig" → "MP"
+    function iniciales(nombre) {
+        return nombre.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+    }
+
+    // Pinta la tabla, los contadores y los bits a partir de GET /credentials
+    function pintar(lista) {
+        const revocadas = lista.filter((c) => c.revoked).length;
+        $("n-emitidas").textContent = lista.length;
+        $("n-activas").textContent = lista.length - revocadas;
+        $("n-revocadas").textContent = revocadas;
+
+        if (lista.length === 0) {
+            $("tabla").innerHTML = `<div class="vacio"><div>📭</div>Todavía no se ha emitido ninguna credencial. Pídela desde la wallet.</div>`;
+        } else {
+            // Las más recientes primero
+            const filas = [...lista].reverse().map((c) => `
+                <tr class="${conocidas && !conocidas.has(c.id) ? "nueva" : ""}">
+                    <td><span class="posicion">#${c.id}</span></td>
+                    <td>
+                        <div class="alumno">
+                            <div class="avatar">${escapar(iniciales(c.name))}</div>
+                            <div><b>${escapar(c.name)}</b><small>NIA ${escapar(c.nia)}</small></div>
+                        </div>
+                    </td>
+                    <td><span class="did" title="${escapar(c.holderDid)}">${escapar(acortar(c.holderDid))}</span></td>
+                    <td><span class="fecha">${new Date(c.issuedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}</span></td>
+                    <td><span class="estado ${c.revoked ? "revocada" : "activa"}">${c.revoked ? "Revocada" : "Activa"}</span></td>
+                    <td style="text-align:right">
+                        <button class="btn-revocar" data-id="${c.id}" ${c.revoked ? "disabled" : ""}>${c.revoked ? "Revocada" : "Revocar"}</button>
+                    </td>
+                </tr>`).join("");
+
+            $("tabla").innerHTML = `
+                <table>
+                    <thead><tr><th>Pos.</th><th>Estudiante</th><th>Titular (wallet)</th><th>Emitida</th><th>Estado</th><th></th></tr></thead>
+                    <tbody>${filas}</tbody>
+                </table>`;
+        }
+
+        // Bits: como mínimo 32 casillas, y siempre filas completas de 16
+        const total = Math.max(32, Math.ceil((lista.length + 1) / 16) * 16);
+        let bits = "";
+        for (let i = 0; i < total; i++) {
+            const c = lista[i];
+            const clase = !c ? "" : c.revoked ? "uno" : "usado";
+            const tip = c ? `#${i} · ${c.name}` : `#${i} · libre`;
+            bits += `<div class="bit ${clase}" data-tip="${escapar(tip)}">${c && c.revoked ? 1 : 0}</div>`;
+        }
+        $("bits").innerHTML = bits;
+
+        conocidas = new Set(lista.map((c) => c.id));
+    }
+
+    // Pide la lista al issuer y la pinta. Se llama al cargar y cada pocos segundos
+    async function actualizar() {
+        try {
+            const res = await fetch("/credentials");
+            const lista = await res.json();
+            $("en-vivo").classList.remove("caido");
+            $("en-vivo").lastElementChild.textContent = "Conectado";
+            // No se repinta si hay un botón esperando confirmación, para no perder el clic
+            if (!document.querySelector(".btn-revocar.confirmar")) pintar(lista);
+        } catch {
+            $("en-vivo").classList.add("caido");
+            $("en-vivo").lastElementChild.textContent = "Sin conexión";
+        }
+    }
+
+    // Botón revocar: primer clic pide confirmación, el segundo revoca (POST /credentials/:id/revoke)
+    $("tabla").addEventListener("click", async (e) => {
+        const boton = e.target.closest(".btn-revocar");
+        if (!boton || boton.disabled) return;
+
+        if (!boton.classList.contains("confirmar")) {
+            boton.classList.add("confirmar");
+            boton.textContent = "¿Confirmar?";
+            // Si no se confirma en 3 segundos, vuelve a su estado normal
+            setTimeout(() => {
+                if (boton.classList.contains("confirmar")) {
+                    boton.classList.remove("confirmar");
+                    boton.textContent = "Revocar";
+                }
+            }, 3000);
+            return;
+        }
+
+        boton.disabled = true;
+        const res = await fetch(`/credentials/${boton.dataset.id}/revoke`, { method: "POST" });
+        const datos = await res.json();
+        boton.classList.remove("confirmar");
+        aviso(res.ok ? `Credencial #${datos.id} de ${datos.name} revocada` : datos.error);
+        actualizar();
+    });
+
+    // Al cargar: DID del issuer y lista de credenciales; después, refresco cada 3 segundos
+    (async () => {
+        const res = await fetch("/did");
+        if (res.ok) $("issuer-did").textContent = (await res.json()).did;
+        actualizar();
+        setInterval(actualizar, 3000);
+    })();
+</script>
+</body>
+</html>
