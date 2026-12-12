@@ -112,7 +112,7 @@ app.get("/health", (req, res) => {
 });
 
 // GET /did: devuelve el DID del issuer. Sirve para configurar el verifier, que solo acepta
-// credenciales firmadas por este DID (TRUSTED_ISSUER_DID en verifier/.env)
+// credenciales firmadas por este DID (el verifier lo pide aquí al arrancar)
 app.get("/did", (req, res) => {
     res.json({ did: issuerDid });
 });

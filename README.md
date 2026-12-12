@@ -41,7 +41,7 @@ exploratoriaVC/
 │   ├── src/index.js             Servidor Express: emite challenges y verifica presentaciones
 │   ├── src/statusList.js        Descarga la lista de revocación del issuer, la verifica y mira el bit
 │   ├── src/agent.js             Agente de Veramo que solo verifica (no tiene claves)
-│   └── .env                     PORT, TRUSTED_ISSUER_DID
+│   └── .env                     PORT, ISSUER_URL (de ahí saca el DID de confianza con GET /did)
 │
 ├── wallet/                      Wallet del estudiante (holder), puerto 3003
 │   ├── public/index.html        Página web: login en el Racó, tarjeta de la credencial y botones de presentación
@@ -97,9 +97,8 @@ Hace falta Node.js 22. Cada servicio va en una terminal y el issuer tiene que ir
 # Terminal 1: issuer
 cd issuer && npm install && npm run dev
 
-# Terminal 2: verifier (le pasamos el DID real del issuer, ver "Limitaciones")
-cd verifier && npm install
-TRUSTED_ISSUER_DID=$(curl -s localhost:3001/did | jq -r .did) npm run dev
+# Terminal 2: verifier (pide el DID de confianza a GET /did del issuer)
+cd verifier && npm install && npm run dev
 
 # Terminal 3: wallet
 cd wallet && npm install && npm run dev
@@ -158,7 +157,7 @@ En el panel del issuer (http://localhost:3001), la credencial nueva aparece sola
    - el challenge existe, no ha caducado y no se ha usado antes (lo marca como usado)
    - la firma de la VP es válida
    - la firma de la VC es válida (nadie ha tocado la credencial)
-   - el emisor es el Racó (`TRUSTED_ISSUER_DID`)
+   - el emisor es el Racó (el DID que da `GET /did` del issuer)
    - el tipo es `FIBStudentCredential`
    - el titular de la credencial es quien firma la VP
    - la credencial no está revocada: descarga la lista del issuer, comprueba su firma y mira el bit de esa credencial
@@ -193,7 +192,7 @@ En el panel del issuer se pulsa **Revocar** en la fila de la credencial y luego 
 
 ## Limitaciones y pendiente
 
-- El DID de confianza del verifier está en su `.env` como placeholder; de momento se le pasa al arrancar (ver arriba). Pendiente: que lo pida a `GET /did` del issuer.
+- El verifier se fía del DID que le devuelve `GET /did` del issuer, por HTTP y sin más comprobaciones. En un sistema real ese DID vendría de una configuración fija o de un registro de emisores de confianza.
 - Todo el estado está en memoria: al reiniciar el issuer se pierden las credenciales emitidas y las revocaciones, y al reiniciar la wallet hay que volver a pedir la credencial. Las claves sí se guardan en `data/`.
 - El login del Racó es simulado y el panel del issuer no tiene autenticación.
 - Las posiciones de la lista de revocación son secuenciales; la especificación recomienda aleatorias por privacidad.

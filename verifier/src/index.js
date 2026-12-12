@@ -26,7 +26,7 @@ import { agent } from "./agent.js";
 // Comprobación de la lista de revocación del issuer (ver ./statusList.js)
 import { comprobarRevocacion } from "./statusList.js";
 
-// Carga las variables del fichero .env (PORT, TRUSTED_ISSUER_DID) en process.env
+// Carga las variables del fichero .env (PORT, ISSUER_URL) en process.env
 dotenv.config();
 const app = express();
 // Permite peticiones desde otros orígenes.
@@ -35,12 +35,33 @@ app.use(cors());
 app.use(express.json());
 
 const port = process.env.PORT || 3002;
-// DID del único issuer en el que confía el verifier: solo acepta credenciales firmadas por él.
-// Se puede ver el del issuer con GET /did del issuer (pendiente que lo pida solo, issue #1)
-const trustedIssuerDid = process.env.TRUSTED_ISSUER_DID;
+// URL del issuer (el Racó): de aquí se saca el DID de confianza
+const issuerUrl = process.env.ISSUER_URL || "http://localhost:3001";
 
-if (!trustedIssuerDid) {
-    console.warn("AVISO: TRUSTED_ISSUER_DID no está definido en .env");
+// DID del único issuer en el que confía el verifier: solo acepta credenciales firmadas por él.
+// Empieza vacío y se rellena pidiéndolo a GET /did del issuer (ver obtenerIssuerDeConfianza)
+let trustedIssuerDid = null;
+
+/*
+ * obtenerIssuerDeConfianza(): devuelve el DID del issuer de confianza.
+ * La primera vez lo pide a GET /did del issuer y lo guarda; las siguientes devuelve el guardado.
+ * Se llama al arrancar y en cada POST /presentations: así, si el issuer aún no estaba
+ * levantado cuando arrancó el verifier, se vuelve a intentar al llegar la primera presentación.
+ * Devuelve null si el issuer no responde.
+ */
+async function obtenerIssuerDeConfianza() {
+    if (trustedIssuerDid) return trustedIssuerDid;
+
+    try {
+        const respuesta = await fetch(`${issuerUrl}/did`);
+        if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+        const { did } = await respuesta.json();
+        trustedIssuerDid = did;
+        console.log(`Issuer de confianza: ${did}`);
+    } catch (err) {
+        console.warn(`AVISO: no se ha podido obtener el DID del issuer en ${issuerUrl}/did (${err.message})`);
+    }
+    return trustedIssuerDid;
 }
 
 /*
@@ -164,6 +185,9 @@ app.post("/presentations", async (req, res) => {
     // Marca el challenge como consumido antes de verificar para evitar reenvíos
     stored.used = true;
 
+    // DID del issuer de confianza (si aún no se tenía, se pide ahora al issuer)
+    const trustedIssuerDid = await obtenerIssuerDeConfianza();
+
     try {
         // 2. Firma de la presentación: Veramo comprueba que la firmó la clave del holder (la wallet)
         //    y que el challenge firmado es el esperado.
@@ -261,4 +285,6 @@ app.post("/presentations", async (req, res) => {
 // Inicia el servidor del verifier.
 app.listen(port, () => {
     console.log(`Verifier escuchando en http://localhost:${port}`);
+    // Pide ya el DID del issuer para tenerlo listo (si falla, se reintenta con la primera presentación)
+    obtenerIssuerDeConfianza();
 });
