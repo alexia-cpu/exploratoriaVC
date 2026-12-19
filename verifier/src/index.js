@@ -127,7 +127,8 @@ app.post("/challenges", (req, res) => {
  *   4. El issuer es el de confianza
  *   5. Es una credencial de estudiante de la FIB
  *   6. La credencial es de quien la presenta
- *   7. No está revocada (paso 5 de la demo)
+ *   7. No ha caducado
+ *   8. No está revocada (paso 5 de la demo)
  */
 app.post("/presentations", async (req, res) => {
     const { presentation } = req.body;
@@ -218,10 +219,12 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
-        // 3. verifyPresentation solo comprueba la firma del VP: la firma del issuer en la VC hay que verificarla aparte
+        // 3. verifyPresentation solo comprueba la firma del VP: la firma del issuer en la VC hay que verificarla aparte.
+        //    La caducidad se desactiva aquí para comprobarla a mano en el paso 7, con su propio motivo
+        //    (si no, Veramo la rechazaría con un error genérico y saldría como firma_credencial_invalida)
         const vcResult = await agent.verifyCredential({
             credential: vc.proof?.jwt ?? vc,
-            policies: { credentialStatus: false },
+            policies: { credentialStatus: false, expirationDate: false },
         });
         if (!vcResult.verified) {
             return res.status(401).json({
@@ -258,7 +261,16 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
-        // 7. Descarga la status list del issuer y mira el bit de esta credencial (ver ./statusList.js)
+        // 7. Caducidad: la fecha de expirationDate (el "exp" del JWT, firmado por el issuer) no puede haber pasado
+        if (vc.expirationDate && new Date(vc.expirationDate).getTime() < Date.now()) {
+            return res.status(401).json({
+                accepted: false,
+                reason: "credencial_caducada",
+                detail: `Caducó el ${vc.expirationDate}`,
+            });
+        }
+
+        // 8. Descarga la status list del issuer y mira el bit de esta credencial (ver ./statusList.js)
         const motivoRevocacion = await comprobarRevocacion(agent, vc, trustedIssuerDid);
         if (motivoRevocacion) {
             return res.status(401).json({

@@ -160,6 +160,7 @@ En el panel del issuer (http://localhost:3001), la credencial nueva aparece sola
    - el emisor es el Racó (el DID que da `GET /did` del issuer)
    - el tipo es `FIBStudentCredential`
    - el titular de la credencial es quien firma la VP
+   - la credencial no ha caducado (`expirationDate`, un año desde que se emite)
    - la credencial no está revocada: descarga la lista del issuer, comprueba su firma y mira el bit de esa credencial
 
 Si todo cuadra, la wallet muestra **Acceso concedido** en verde.
@@ -187,6 +188,7 @@ En el panel del issuer se pulsa **Revocar** en la fila de la credencial y luego 
 | `issuer_no_confiable` | No la ha emitido el Racó |
 | `tipo_credencial_invalido` | No es una `FIBStudentCredential` |
 | `holder_no_coincide` | Quien presenta no es el titular |
+| `credencial_caducada` | La credencial ha caducado |
 | `sin_estado_revocacion` / `lista_estado_no_disponible` / `lista_estado_firma_invalida` / `lista_estado_invalida` | Problemas con la lista de revocación |
 | `credencial_revocada` | La credencial está revocada |
 
@@ -198,4 +200,4 @@ En el panel del issuer se pulsa **Revocar** en la fila de la credencial y luego 
 - Las posiciones de la lista de revocación son secuenciales; la especificación recomienda aleatorias por privacidad.
 - Veramo no soporta Bitstring Status List, así que la revocación se comprueba a mano en `verifier/src/statusList.js`.
 - Se usa el modelo de datos VC 1.1 en vez del 2.0.
-- Pendiente: comprobación de caducidad como paso propio en el verifier y `docker-compose.yml`.
+- Pendiente: `docker-compose.yml`.
