@@ -25,6 +25,8 @@ import dotenv from "dotenv";
 import { agent } from "./agent.js";
 // Comprobación de la lista de revocación del issuer (ver ./statusList.js)
 import { comprobarRevocacion } from "./statusList.js";
+// Comprobación de los datos enseñados con divulgación selectiva (ver ./selectiveDisclosure.js)
+import { comprobarDisclosures } from "./selectiveDisclosure.js";
 
 // Carga las variables del fichero .env (PORT, ISSUER_URL) en process.env
 dotenv.config();
@@ -118,7 +120,8 @@ app.post("/challenges", (req, res) => {
  * Lo llama la wallet (wallet/src/index.js, en su propio POST /presentations).
  *
  * Recibe: { presentation: "<presentación en formato JWT>" }
- * La presentación (VP) es un JWT firmado por la wallet que lleva dentro la credencial (VC) firmada por el issuer.
+ * La presentación (VP) es un JWT firmado por la wallet que lleva dentro la credencial (VC) firmada por el issuer
+ * y las disclosures de los datos que el estudiante ha decidido enseñar (divulgación selectiva).
  *
  * Comprobaciones, en orden (la primera que falla deniega el acceso con su motivo):
  *   1. Challenge: existe, no ha caducado y no se ha usado antes
@@ -129,6 +132,7 @@ app.post("/challenges", (req, res) => {
  *   6. La credencial es de quien la presenta
  *   7. No ha caducado
  *   8. No está revocada (paso 5 de la demo)
+ *   9. Los datos enseñados (disclosures) los firmó el issuer
  */
 app.post("/presentations", async (req, res) => {
     const { presentation } = req.body;
@@ -279,10 +283,22 @@ app.post("/presentations", async (req, res) => {
             });
         }
 
-        // Todo correcto: acceso concedido, con los datos del estudiante
+        // 9. Divulgación selectiva: cada dato enseñado tiene que corresponder a un hash firmado por el issuer
+        //    (ver ./selectiveDisclosure.js). Los datos que la wallet no ha enseñado, el verifier no los ve
+        const { datos, motivo } = comprobarDisclosures(vc, vp.disclosures);
+        if (motivo) {
+            return res.status(401).json({
+                accepted: false,
+                reason: motivo,
+            });
+        }
+
+        // Todo correcto: acceso concedido, con el DID del titular y solo los datos que ha enseñado
         return res.json({
             accepted: true,
-            student: vc.credentialSubject,
+            student: { id: vc.credentialSubject.id, ...datos },
+            // Cuántos datos de la credencial se han quedado sin enseñar
+            ocultos: vc.credentialSubject._sd.length - Object.keys(datos).length,
         });
     } catch (err) {
         console.error("Error verificando presentación:", err);

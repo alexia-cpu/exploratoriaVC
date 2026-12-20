@@ -124,7 +124,7 @@ app.get("/did", (req, res) => {
  * Recibe: { nia, password, holderDid }
  *   - nia y password: el login simulado del Racó
  *   - holderDid: el DID de la wallet; la credencial queda a su nombre y solo esa wallet podrá presentarla
- * Devuelve: la credencial firmada (en objeto y en JWT, que es el formato que viaja entre servicios)
+ * Devuelve: la credencial firmada (en objeto) y en formato SD-JWT (JWT + disclosures, lo que guarda la wallet)
  */
 app.post("/credentials", async (req, res) => {
     const { nia, password, holderDid } = req.body;
@@ -149,7 +149,8 @@ app.post("/credentials", async (req, res) => {
         const index = issuedCredentials.length;
         // createStatusEntry prepara el trozo "credentialStatus" que dice dónde está la lista y en qué posición mirar;
         // createCredential lo mete en la credencial junto con los datos del estudiante y la firma con la clave del issuer
-        const vc = await createCredential(agent, issuerDid, holderDid, student, createStatusEntry(issuerUrl, index));
+        // Los datos del estudiante quedan en disclosures aparte (divulgación selectiva, ver ./routes/selectiveDisclosure.js)
+        const { vc, disclosures } = await createCredential(agent, issuerDid, holderDid, student, createStatusEntry(issuerUrl, index));
 
         // Apunta la credencial para poder revocarla después desde el panel
         issuedCredentials.push({
@@ -160,10 +161,11 @@ app.post("/credentials", async (req, res) => {
             issuedAt: vc.issuanceDate,
         });
 
-        // 201 = creado. vc.proof.jwt es la credencial firmada en formato JWT
+        // 201 = creado. Se envía en formato SD-JWT: el JWT firmado y detrás cada disclosure, separados por "~"
+        //   <JWT de la credencial>~<disclosure 1>~<disclosure 2>~...~
         return res.status(201).json({
             credential: vc,
-            jwt: vc.proof.jwt,
+            sdJwt: `${vc.proof.jwt}~${disclosures.join("~")}~`,
         });
     } catch (err) {
         console.error("Error emitiendo credencial:", err);

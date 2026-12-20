@@ -16,16 +16,23 @@
  *   - holderDid: DID de la wallet, va como "holder" (el verifier comprueba que coincide con el titular de la VC)
  *   - credentialJwt: la credencial que dio el issuer (o la versión manipulada, en la demo)
  *   - challenge: el que acaba de dar el verifier con POST /challenges
+ *   - disclosures: las disclosures de los datos que el estudiante quiere enseñar (divulgación selectiva)
  * Devuelve el JWT de la presentación, que es lo que se envía a POST /presentations del verifier.
+ *
+ * Las disclosures van dentro de la VP, así que también quedan cubiertas por la firma de la wallet y por el
+ * challenge: nadie puede quitar ni añadir datos a una presentación ajena. (En SD-JWT estándar esto lo hace
+ * un JWT aparte, el "Key Binding JWT"; aquí la propia VP cumple esa función.)
  */
-export async function createPresentation(agent, holderDid, credentialJwt, challenge) {
+export async function createPresentation(agent, holderDid, credentialJwt, challenge, disclosures) {
     const vp = await agent.createVerifiablePresentation({
         presentation: {
             "@context": ["https://www.w3.org/2018/credentials/v1"],
             type: ["VerifiablePresentation"],
             holder: holderDid,
-            // La credencial va dentro tal cual, con la firma original del issuer
+            // La credencial va dentro tal cual, con la firma original del issuer (sin datos en claro, solo hashes)
             verifiableCredential: [credentialJwt],
+            // Solo los datos que se quieren enseñar
+            disclosures,
         },
         proofFormat: "jwt",
         challenge,
@@ -46,10 +53,23 @@ export function tamperCredential(credentialJwt) {
     const [header, payload, signature] = credentialJwt.split(".");
 
     // Decodifica el contenido (JSON en base64url) y cambia el curso
+    // (el curso va oculto en una disclosure; aquí se añade en claro dentro de la parte firmada)
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     data.vc.credentialSubject.course = 5;
 
     // Vuelve a montar el JWT con el contenido nuevo pero la firma vieja
     const newPayload = Buffer.from(JSON.stringify(data)).toString("base64url");
     return `${header}.${newPayload}.${signature}`;
+}
+
+/*
+ * Para la demo: falsifica una disclosure, cambiando su valor pero dejando el mismo salt.
+ * La credencial firmada no se toca, pero el hash de la disclosure falsa ya no está en la lista _sd
+ * que firmó el issuer: el verifier responde divulgacion_invalida.
+ *
+ * falsificarDisclosure(disclosure, valor): devuelve la disclosure con el valor cambiado.
+ */
+export function falsificarDisclosure(disclosure, valor) {
+    const [salt, nombre] = JSON.parse(Buffer.from(disclosure, "base64url").toString("utf8"));
+    return Buffer.from(JSON.stringify([salt, nombre, valor])).toString("base64url");
 }

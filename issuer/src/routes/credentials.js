@@ -10,10 +10,24 @@
  *   - datos: datos del estudiante sacados del login simulado (STUDENTS en index.js)
  *   - credentialStatus: dónde mirar si la credencial está revocada (lo crea createStatusEntry en ./statusList.js)
  *
- * Devuelve (es una promesa) la credencial firmada; el JWT está en .proof.jwt, y es lo que se envía a la wallet.
- * La firma cubre todo el contenido: si alguien cambia cualquier dato, el verifier lo detecta.
+ * Devuelve (es una promesa) { vc, disclosures }:
+ *   - vc: la credencial firmada; el JWT está en vc.proof.jwt
+ *   - disclosures: los datos del estudiante, uno por disclosure (ver ./selectiveDisclosure.js)
+ * Los datos del estudiante NO van en claro dentro de la credencial: solo sus hashes (credentialSubject._sd).
+ * La firma cubre todo el contenido (también los hashes): si alguien cambia cualquier cosa, el verifier lo detecta.
  */
-export function createCredential(agent, issuerDid, holderDid, datos, credentialStatus) {
+import { crearDisclosures } from "./selectiveDisclosure.js";
+
+export async function createCredential(agent, issuerDid, holderDid, datos, credentialStatus) {
+    // Una disclosure por dato: la wallet podrá elegir cuáles enseña al verifier
+    const { disclosures, digests } = crearDisclosures({
+        nia: datos.nia,
+        name: datos.name,
+        degree: datos.degree,
+        speciality: datos.speciality,
+        course: datos.course,
+    });
+
     // Estructura de credencial del modelo W3C (Verifiable Credentials 1.1)
     const credential = {
         // Vocabulario del estándar que usa la credencial
@@ -29,14 +43,11 @@ export function createCredential(agent, issuerDid, holderDid, datos, credentialS
         expirationDate: new Date(
             Date.now() + 365 * 24 * 60 * 60 * 1000
         ).toISOString(),
-        // Sobre quién habla la credencial: id es el DID del titular y el resto, sus datos de estudiante
+        // Sobre quién habla la credencial: id es el DID del titular (va en claro porque el verifier
+        // lo necesita para comprobar que quien presenta es el titular) y _sd, los hashes de sus datos
         credentialSubject: {
             id: holderDid,
-            nia: datos.nia,
-            name: datos.name,
-            degree: datos.degree,
-            speciality: datos.speciality,
-            course: datos.course,
+            _sd: digests,
         },
     };
 
@@ -45,9 +56,10 @@ export function createCredential(agent, issuerDid, holderDid, datos, credentialS
         credential.credentialStatus = credentialStatus;
     }
 
-    // Firma la credencial con la clave del issuer y la devuelve en formato JWT
-    return agent.createVerifiableCredential({
+    // Firma la credencial con la clave del issuer en formato JWT
+    const vc = await agent.createVerifiableCredential({
         credential,
         proofFormat: "jwt",
     });
+    return { vc, disclosures };
 }

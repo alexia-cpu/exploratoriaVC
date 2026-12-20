@@ -30,8 +30,9 @@ import dotenv from "dotenv";
 // agent: agente de Veramo de la wallet, sabe firmar con la clave de la wallet.
 // holderDid: DID de la wallet; el issuer lo pone como titular de la credencial. Ver ./agent.js
 import { agent, holderDid } from "./agent.js";
-// createPresentation firma la presentación; tamperCredential estropea la credencial para la demo (./routes/presentations.js)
-import { createPresentation, tamperCredential } from "./routes/presentations.js";
+// createPresentation firma la presentación; tamperCredential y falsificarDisclosure estropean
+// la credencial o un dato para la demo (./routes/presentations.js)
+import { createPresentation, falsificarDisclosure, tamperCredential } from "./routes/presentations.js";
 
 // Carga las variables del fichero .env (PORT, ISSUER_URL, VERIFIER_URL) en process.env
 dotenv.config();
@@ -53,7 +54,7 @@ const verifierUrl = process.env.VERIFIER_URL || "http://localhost:3002";
  * Estado de la wallet en memoria (una sola credencial, la del estudiante que usa la wallet).
  * Al reiniciar se pierde y hay que volver a pedirla al issuer.
  */
-let credential = null; // { jwt, credential }
+let credential = null; // { sdJwt, jwt, disclosures: [{ disclosure, claim, value }] }
 let lastPresentation = null; // último VP enviado, para la demo de replay
 
 // Decodifica el payload de un JWT para poder enseñarlo.
@@ -61,6 +62,31 @@ let lastPresentation = null; // último VP enviado, para la demo de replay
 // Lo usan GET y POST /credentials para devolver la credencial legible
 function decodeJwt(jwt) {
     return JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
+}
+
+/*
+ * Separa un SD-JWT (formato en el que el issuer entrega la credencial) en sus partes:
+ *   <JWT de la credencial>~<disclosure 1>~<disclosure 2>~...~
+ * Devuelve { sdJwt, jwt, disclosures }; cada disclosure se decodifica (JSON [salt, nombre, valor])
+ * para saber qué dato contiene. Lo usa POST /credentials al recibir la credencial.
+ */
+function parseSdJwt(sdJwt) {
+    const [jwt, ...partes] = sdJwt.split("~");
+    const disclosures = partes.filter(Boolean).map((disclosure) => {
+        const [, claim, value] = JSON.parse(Buffer.from(disclosure, "base64url").toString("utf8"));
+        return { disclosure, claim, value };
+    });
+    return { sdJwt, jwt, disclosures };
+}
+
+// Lo que devuelven GET y POST /credentials: el SD-JWT, el contenido del JWT decodificado
+// y los datos de las disclosures (la página los usa para pintar la tarjeta y los checkboxes)
+function vistaCredencial() {
+    return {
+        sdJwt: credential.sdJwt,
+        payload: decodeJwt(credential.jwt),
+        disclosures: credential.disclosures,
+    };
 }
 
 // Pide un challenge nuevo al verifier (POST /challenges del verifier).
@@ -125,14 +151,11 @@ app.post("/credentials", async (req, res) => {
             return res.status(issuerRes.status).json(body);
         }
 
-        credential = { jwt: body.jwt, credential: body.credential };
+        credential = parseSdJwt(body.sdJwt);
         // Se olvida el VP anterior para que el replay no reenvíe uno con la credencial vieja
         lastPresentation = null;
 
-        return res.status(201).json({
-            jwt: credential.jwt,
-            payload: decodeJwt(credential.jwt),
-        });
+        return res.status(201).json(vistaCredencial());
     } catch (err) {
         // 502: el fallo es del otro servicio (el issuer no responde)
         console.error("Error pidiendo la credencial:", err);
@@ -140,16 +163,13 @@ app.post("/credentials", async (req, res) => {
     }
 });
 
-// GET /credentials: enseña la credencial guardada (JWT y su contenido decodificado)
+// GET /credentials: enseña la credencial guardada (SD-JWT, contenido decodificado y disclosures)
 app.get("/credentials", (req, res) => {
     if (!credential) {
         return res.status(404).json({ error: "La wallet no tiene ninguna credencial" });
     }
 
-    res.json({
-        jwt: credential.jwt,
-        payload: decodeJwt(credential.jwt),
-    });
+    res.json(vistaCredencial());
 });
 
 /*
@@ -157,10 +177,14 @@ app.get("/credentials", (req, res) => {
  *  - normal: challenge nuevo + VP firmado con la credencial original (paso 2: acceso concedido)
  *  - manipulada: challenge nuevo + VP firmado, pero con la credencial modificada (paso 3: falla la firma del issuer)
  *  - replay: reenvía el último VP tal cual (con su challenge ya usado) (paso 4: falla el challenge)
- * Recibe: { mode }. Devuelve el VP enviado y la respuesta del verifier.
+ *  - divulgacion_falsa: challenge nuevo + VP firmado, pero con el curso cambiado a 5 en su disclosure
+ *    (falla porque el hash de esa disclosure no está entre los que firmó el issuer)
+ * Recibe: { mode, revelar }. revelar es la lista de datos que se enseñan al verifier, p. ej. ["name", "degree"]
+ * (divulgación selectiva); si no se envía, se enseñan todos. Devuelve el VP enviado y la respuesta del verifier.
  */
 app.post("/presentations", async (req, res) => {
     const mode = req.body?.mode || "normal";
+    const revelar = req.body?.revelar;
 
     if (!credential) {
         return res.status(400).json({ error: "Primero hay que pedir la credencial al issuer" });
@@ -174,18 +198,28 @@ app.post("/presentations", async (req, res) => {
                 return res.status(400).json({ error: "No hay ningún VP anterior para reenviar" });
             }
             presentation = lastPresentation;
-        } else if (mode === "normal" || mode === "manipulada") {
+        } else if (mode === "normal" || mode === "manipulada" || mode === "divulgacion_falsa") {
             // Cada presentación necesita un challenge nuevo: el verifier solo acepta cada uno una vez
             const challenge = await requestChallenge();
             // En modo manipulada se cambia un dato de la credencial sin volver a firmarla
             const vcJwt = mode === "manipulada" ? tamperCredential(credential.jwt) : credential.jwt;
 
-            // Mete la credencial y el challenge en una presentación firmada con la clave de la wallet
-            presentation = await createPresentation(agent, holderDid, vcJwt, challenge);
+            // Divulgación selectiva: solo las disclosures de los datos elegidos
+            let elegidas = credential.disclosures.filter((d) => !Array.isArray(revelar) || revelar.includes(d.claim));
+            if (mode === "divulgacion_falsa") {
+                // Se envía siempre el curso, pero con el valor cambiado a 5
+                elegidas = credential.disclosures.filter((d) => d.claim === "course" || elegidas.includes(d));
+            }
+            const disclosures = elegidas.map((d) =>
+                mode === "divulgacion_falsa" && d.claim === "course" ? falsificarDisclosure(d.disclosure, 5) : d.disclosure
+            );
+
+            // Mete la credencial, los datos elegidos y el challenge en una presentación firmada con la clave de la wallet
+            presentation = await createPresentation(agent, holderDid, vcJwt, challenge, disclosures);
             // Se guarda para poder reenviarla después en modo replay
             lastPresentation = presentation;
         } else {
-            return res.status(400).json({ error: "mode debe ser normal, manipulada o replay" });
+            return res.status(400).json({ error: "mode debe ser normal, manipulada, replay o divulgacion_falsa" });
         }
 
         const result = await sendPresentation(presentation);
