@@ -39,6 +39,7 @@ exploratoriaVC/
 │   ├── src/routes/selectiveDisclosure.js  Crea las disclosures de cada dato y sus hashes
 │   ├── src/routes/statusList.js   Lista de revocación (Bitstring Status List) y su credencial firmada
 │   ├── Dockerfile
+│   ├── .dockerignore            No copia a la imagen node_modules, data/ ni .env
 │   └── .env                     PORT, ISSUER_URL
 │
 ├── verifier/                    Verificador (control de acceso al laboratorio), puerto 3002
@@ -47,6 +48,7 @@ exploratoriaVC/
 │   ├── src/selectiveDisclosure.js  Comprueba que los datos enseñados coinciden con los hashes firmados
 │   ├── src/agent.js             Agente de Veramo que solo verifica (no tiene claves)
 │   ├── Dockerfile
+│   ├── .dockerignore            No copia a la imagen node_modules, data/ ni .env
 │   └── .env                     PORT, ISSUER_URL (de ahí saca el DID de confianza con GET /did)
 │
 ├── wallet/                      Wallet del estudiante (holder), puerto 3003
@@ -56,6 +58,7 @@ exploratoriaVC/
 │   ├── src/identity.js          Identidad de la wallet en data/wallet-identity.json
 │   ├── src/routes/presentations.js  Crea la presentación (VP) firmada y las versiones manipuladas para la demo
 │   ├── Dockerfile
+│   ├── .dockerignore            No copia a la imagen node_modules, data/ ni .env
 │   └── .env                     PORT, ISSUER_URL, VERIFIER_URL
 │
 ├── docker-compose.yml           Levanta los tres servicios (las URLs internas usan los nombres issuer y verifier)
@@ -215,6 +218,7 @@ Con una credencial JWT normal el estudiante tiene que enseñar todos sus datos, 
 
 | Código | Significado |
 |---|---|
+| `presentacion_requerida` / `jwt_malformado` | La petición no trae una VP en JWT o no se puede decodificar |
 | `challenge_ausente` / `challenge_desconocido` / `challenge_caducado` / `challenge_ya_usado` | Problemas con el challenge |
 | `firma_o_presentacion_invalida` | La firma de la VP no es válida |
 | `sin_credencial` | La VP no lleva ninguna credencial |
@@ -226,6 +230,7 @@ Con una credencial JWT normal el estudiante tiene que enseñar todos sus datos, 
 | `sin_estado_revocacion` / `lista_estado_no_disponible` / `lista_estado_firma_invalida` / `lista_estado_invalida` | Problemas con la lista de revocación |
 | `credencial_revocada` | La credencial está revocada |
 | `divulgacion_invalida` | Un dato enseñado no coincide con ningún hash firmado por el issuer |
+| `error_verificacion` | Error inesperado durante la verificación |
 
 ## Limitaciones y pendiente
 

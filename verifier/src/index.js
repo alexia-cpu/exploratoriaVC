@@ -8,7 +8,7 @@
  *
  * Flujo: la wallet pide un challenge (POST /challenges), firma una presentación que lo incluye
  * y la envía (POST /presentations). El verifier hace todas las comprobaciones y responde
- * { accepted: true, student } o { accepted: false, reason }.
+ * { accepted: true, student, ocultos } (solo los datos enseñados y cuántos se han ocultado) o { accepted: false, reason }.
  *
  * Endpoints que ofrece y quién los usa:
  *   GET  /health         → comprobar que el servicio está vivo (a mano, con curl)
