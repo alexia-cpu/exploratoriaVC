@@ -1,1 +1,48 @@
+# Levanta los tres servicios de la práctica: docker compose up --build
+# Páginas web: wallet en http://localhost:3003 e issuer en http://localhost:3001
+#
+# Dentro de la red de Docker cada servicio se llama por su nombre (issuer, verifier, wallet),
+# por eso las URLs de aquí no usan localhost. Estas variables sustituyen a los .env de cada carpeta.
+services:
+  issuer:
+    build: ./issuer
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      # Va dentro de las credenciales como URL de la lista de revocación: la descarga el verifier,
+      # así que tiene que ser una dirección a la que el verifier llegue dentro de la red de Docker
+      ISSUER_URL: http://issuer:3001
+    volumes:
+      # Identidad del issuer (DID y clave privada): así no cambia al recrear el contenedor
+      - issuer-data:/app/data
 
+  verifier:
+    build: ./verifier
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      # De aquí saca el DID de confianza (GET /did); si el issuer aún no está listo, lo reintenta
+      ISSUER_URL: http://issuer:3001
+    depends_on:
+      - issuer
+
+  wallet:
+    build: ./wallet
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      ISSUER_URL: http://issuer:3001
+      VERIFIER_URL: http://verifier:3002
+    volumes:
+      # Identidad de la wallet (DID y clave privada)
+      - wallet-data:/app/data
+    depends_on:
+      - issuer
+      - verifier
+
+volumes:
+  issuer-data:
+  wallet-data:

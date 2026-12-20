@@ -1,0 +1,5 @@
+# No se copian a la imagen: las dependencias se instalan dentro,
+# data/ tiene la clave privada local y la configuración la pone docker-compose.yml
+node_modules
+data
+.env
